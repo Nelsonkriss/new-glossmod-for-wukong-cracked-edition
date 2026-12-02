@@ -1,0 +1,9 @@
+Based on GlossMod/GlossTrainer at tag BlackMythWukong/v1.1.0 (dca4b02).
+The changes add an optional UE4SS item module and let the Items page use it for item and spell grants.
+Windows x64 build used xmake 3.1.2 and LLVM-MinGW 20261117 UCRT x86_64.
+From the repository root, replace TOOLCHAIN with the path to the extracted LLVM-MinGW directory.
+xmake f -p mingw -a x86_64 -m release --mingw=TOOLCHAIN --game=BlackMythWukong "--cxxflags=-fms-extensions -mxsave" --shflags=-static
+xmake build BlackMythWukong
+Copy build/release/libBlackMythWukong.asi to scripts/GlossTrainer.asi.
+Copy BlackMythWukong/mods/GlossItemSupport into ue4ss/Mods.
+Runtime and Wukong profile are from https://github.com/UE4SS-RE/RE-UE4SS/releases/tag/v4.0.0

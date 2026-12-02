@@ -1,0 +1,18 @@
+
+# Xmake cache
+.xmake
+.vscode/*
+!.vscode/c_cpp_properties.json
+build
+tmp/
+
+# MacOS Cache
+.DS_Store
+output
+Tests
+**/docs/evidence/
+data
+
+**/docs/*-reference/
+tools
+tmp
