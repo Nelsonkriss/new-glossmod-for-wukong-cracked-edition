@@ -1,5 +1,21 @@
 # new glossmod for wukong cracked edition
 
+## Travel and 72 Changes
+
+This update requires a working GlossTrainer v1.1.0 ASI loader and UE4SS 4.0 with the Wukong profile.
+
+Exit the game. Back up scripts/GlossTrainer.asi and ue4ss/Mods/GlossItemSupport in b1/Binaries/Win64. Copy the contents of the ZIP's Win64 folder into that directory. If you manage UE4SS mods manually, enable GlossItemSupport.
+
+Load your character, press Insert and open 72 Changes. Select a spell your character has learned and click Equip and transform, or select a matching catalog character and click Start transformation. Equipping changes the selected transformation spell. The game controls cooldowns. Return to Wukong requests a return from a transformation started through the menu.
+
+The spell picker recognizes ten playable transformation spells. Ten catalog entries map to nine of those spells. Other bosses and NPCs require the original native backend. Travel also includes coordinates, bookmarks and landmarks.
+
+The Windows x64 trainer built successfully. Local simulations covered casting, returning to Wukong, a zero resource ID, stale commands and changing worlds. An in-game transformation on this build is still unverified.
+
+[Download the Windows upgrade](https://github.com/Nelsonkriss/new-glossmod-for-wukong-cracked-edition/releases/tag/v1.1.0-compat.2)
+
+## Item grants
+
 An item-grant compatibility patch for the Windows version of Black Myth: Wukong. Load a character, press **Insert**, open **Items**, choose a quantity, and click **Add**. The patch uses UE4SS 4.0 with the Wukong profile. A live test confirmed a grant of one Will on the tested build.
 
 This source is based on GlossTrainer v1.1.0 by GlossMod. The original GPLv3 license and upstream documentation are included. [Build instructions](BUILD-item-patch.txt) · [Upstream project](https://github.com/GlossMod/GlossTrainer) · [License](LICENSE)

@@ -7,6 +7,9 @@ local requestPath = modDirectory .. "/request.txt"
 local libraryPath = "/Script/b1-Managed.Default__BGUFunctionLibraryManaged"
 local grantPath = "/Script/b1-Managed.BGUFunctionLibraryManaged:RunScriptGM"
 local session = string.format("%d-%08x", os.time(), math.random(0, 0x7fffffff))
+local loadChannel = dofile(modDirectory .. "/Scripts/gameplay_channel.lua")
+local travelChannel = loadChannel(modDirectory, "travel", session)
+local formsChannel = loadChannel(modDirectory, "forms", session)
 local sequence, token, status = 0, nil, "waiting"
 local previousKey, previousPawn, lastState = nil, nil, nil
 
@@ -25,16 +28,21 @@ local function publish()
     end
 end
 
-local function activeContext()
+local function activePlayer()
     local controller = helpers.GetPlayerController()
     if not controller or not controller:IsValid() or not controller:IsLocalPlayerController() then return end
     local pawn = controller.Pawn
     if not pawn or not pawn:IsValid() then return end
+    return pawn, controller, pawn:GetFullName()
+end
+
+local function activeContext(pawn, key)
+    if not pawn then return end
     local managed = StaticFindObject(libraryPath)
     if not managed or not managed:IsValid() then return nil, nil, "unavailable" end
     local grant = StaticFindObject(grantPath)
     if not grant or not grant:IsValid() then return nil, nil, "unavailable" end
-    return pawn, managed, pawn:GetFullName()
+    return pawn, managed, key
 end
 
 local function readRequest()
@@ -47,7 +55,11 @@ local function readRequest()
 end
 
 local function tick()
-    local ok, pawn, managed, key = pcall(activeContext)
+    local found, active, controller, identity = pcall(activePlayer)
+    if not found then active, controller, identity = nil, nil, nil end
+    travelChannel(active, controller, identity)
+    formsChannel(active, controller, identity)
+    local ok, pawn, managed, key = pcall(activeContext, active, identity)
     if not ok or not pawn then
         local reason = ok and (key or "waiting") or "unavailable"
         if status ~= reason or not token then rotate() end

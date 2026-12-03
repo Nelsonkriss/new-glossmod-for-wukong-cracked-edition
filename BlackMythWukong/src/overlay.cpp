@@ -5,6 +5,7 @@
 #include "localization.hpp"
 #include "gameplay/extensions.hpp"
 #include "gameplay/item_support.hpp"
+#include "gameplay/mod_support.hpp"
 #include "gameplay/transformation.hpp"
 #include "gameplay/transformation_hotkeys.hpp"
 #include <imgui.h>
@@ -18,6 +19,7 @@
 #include <format>
 #include <limits>
 #include <map>
+#include <sstream>
 #include <string_view>
 #include <vector>
 
@@ -926,6 +928,12 @@ namespace gloss::overlay
         {
             return std::isfinite(value.x) && std::isfinite(value.y) && std::isfinite(value.z);
         }
+        // Selected once per frame from the native backend's actual availability.
+        gameplay::ModSupport *travelModule{};
+        features::Result MoveTo(ext::Vec3 p)
+        {
+            return travelModule ? travelModule->Submit(std::format("move {:.9f} {:.9f} {:.9f}", p.x,p.y,p.z)) : ext::Teleport(p);
+        }
         void CoordinateToolbar(const ext::Status &status, float scale)
         {
             if (travelEditor.awaitingPosition && !status.pending)
@@ -963,7 +971,7 @@ namespace gloss::overlay
             ImGui::BeginDisabled(!status.ready || status.pending);
             if (ImGui::Button(UiLabel("刷新坐标"), ImVec2(136 * scale, 0)))
             {
-                const auto result = ext::RefreshPosition();
+                const auto result = travelModule ? travelModule->Submit("position") : ext::RefreshPosition();
                 RecordExtensionResult(result);
                 if (result.success)
                 {
@@ -975,7 +983,7 @@ namespace gloss::overlay
             ImGui::SameLine();
             ImGui::BeginDisabled(!status.ready || status.pending || !travelEditor.hasCoordinates || !CoordinatesFinite(travelEditor.position));
             if (ImGui::Button(UiLabel("瞬移"), ImVec2(92 * scale, 0)))
-                RecordExtensionResult(ext::Teleport(travelEditor.position));
+                RecordExtensionResult(MoveTo(travelEditor.position));
             ImGui::EndDisabled();
         }
         bool LandmarkGroupHeader(const char *name, std::size_t count, bool expanded, float scale)
@@ -1065,7 +1073,7 @@ namespace gloss::overlay
             ImGui::SameLine();
             ImGui::BeginDisabled(!status.ready || status.pending || selectedScene < 0);
             if (ImGui::Button(UiLabel("进入场景"), ImVec2(116 * scale, 0)))
-                RecordExtensionResult(ext::TravelDefault(scenes[selectedScene].id));
+                RecordExtensionResult(travelModule ? travelModule->Submit(std::format("scene {}", scenes[selectedScene].id)) : ext::TravelDefault(scenes[selectedScene].id));
             ImGui::EndDisabled();
             if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled))
                 ImGui::SetTooltip(Text("进入所选场景的默认出生点。"));
@@ -1165,7 +1173,7 @@ namespace gloss::overlay
                                 ImGui::TableSetColumnIndex(1);
                                 ImGui::BeginDisabled(!status.ready || status.pending);
                                 if (ImGui::Button(UiLabel("前往"), ImVec2(56 * scale, 0)))
-                                    RecordExtensionResult(ext::Travel(landmark.scene, landmark.position));
+                                    RecordExtensionResult(travelModule ? travelModule->Submit(std::format("landmark {} {:.9f} {:.9f} {:.9f}", landmark.scene, landmark.position.x, landmark.position.y, landmark.position.z)) : ext::Travel(landmark.scene, landmark.position));
                                 ImGui::EndDisabled();
                                 ImGui::PopID();
                             }
@@ -1219,7 +1227,7 @@ namespace gloss::overlay
                         ImGui::TableSetColumnIndex(2);
                         ImGui::BeginDisabled(!status.ready || status.pending);
                         if (ImGui::Button(UiLabel("跳转"), ImVec2(66 * scale, 0)))
-                            RecordExtensionResult(ext::Teleport(bookmark.position));
+                            RecordExtensionResult(MoveTo(bookmark.position));
                         ImGui::EndDisabled();
                         ImGui::SameLine(0, 6 * scale);
                         ImGui::BeginDisabled(status.pending);
@@ -1246,7 +1254,7 @@ namespace gloss::overlay
             static ImGuiTextFilter search;
             ImGui::BeginDisabled(!status.ready || status.pending);
             if (ImGui::Button(UiLabel("刷新对象"), ImVec2(128 * scale, 0)))
-                RecordExtensionResult(ext::RefreshObjects());
+                RecordExtensionResult(travelModule ? travelModule->Submit("objects") : ext::RefreshObjects());
             ImGui::EndDisabled();
             ImGui::SameLine();
             ImGui::SetNextItemWidth(300 * scale);
@@ -1284,7 +1292,7 @@ namespace gloss::overlay
                         ImGui::TableSetColumnIndex(2);
                         ImGui::BeginDisabled(!status.ready || status.pending);
                         if (ImGui::Button(UiLabel("定位"), ImVec2(80 * scale, 0)))
-                            RecordExtensionResult(ext::TeleportToObject(object.address));
+                            RecordExtensionResult(travelModule ? travelModule->Submit(std::format("object {}", object.address)) : ext::TeleportToObject(object.address));
                         ImGui::EndDisabled();
                         ImGui::PopID();
                     }
@@ -1300,7 +1308,27 @@ namespace gloss::overlay
         }
         void TravelPage(float scale)
         {
-            const auto status = ext::GetStatus();
+            auto status = ext::GetStatus();
+            travelModule = status.ready ? nullptr : &gameplay::ModSupport::For("travel");
+            if (travelModule) {
+                travelModule->Poll();
+                status.ready = travelModule->Ready();
+                status.pending = travelModule->Pending();
+                status.message = travelModule->Message();
+                status.objects.clear();
+                std::istringstream stream(travelModule->Data());
+                auto &p = status.position;
+                status.positionValid = (stream >> p.x >> p.y >> p.z) && CoordinatesFinite(p);
+                std::string row;
+                std::getline(stream, row, '|');
+                while (std::getline(stream, row, '|')) {
+                    ext::ObjectLocation object{};
+                    std::istringstream fields(row);
+                    if (fields >> object.address >> object.position.x >> object.position.y >> object.position.z &&
+                        std::getline(fields >> std::ws, object.name) && CoordinatesFinite(object.position))
+                        status.objects.push_back(std::move(object));
+                }
+            }
             ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, ImVec2(10 * scale, 6 * scale));
             ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, ImVec2(10 * scale, 12 * scale));
             ImGui::PushStyleVar(ImGuiStyleVar_CellPadding, ImVec2(14 * scale, 8 * scale));
@@ -1387,6 +1415,24 @@ namespace gloss::overlay
             skillWindow.notice = result.message;
             skillWindow.noticeFailed = !result.success;
         }
+        int PlayableSpell(const trans::CharacterEntry &entry)
+        {
+            // Match the precise asset. Named variants can share a display name.
+            static constexpr std::pair<std::string_view, int> forms[] = {
+                {"TAMER_gycy_lang_04_C",5001}, {"TAMER_hfm_shuangtoushu_01a_C",5006},
+                {"TAMER_hfm_mamian_01a_C",5008}, {"TAMER_hfm_hu_wind_01_C",5014},
+                {"TAMER_lys_fsys_elite_C",5016}, {"TAMER_lys_fsys_C",5016},
+                {"TAMER_lys_xuehou_C",5017}, {"TAMER_psd_duchongsishi_02_C",5018},
+                {"TAMER_lys_dage_C",5019}, {"TAMER_mgd_yuan_C",5024}
+            };
+            const auto dot = entry.path.rfind('.');
+            if (dot != std::string::npos) {
+                const auto asset = std::string_view(entry.path).substr(dot + 1);
+                for (const auto &[name, id] : forms)
+                    if (asset == name) return id;
+            }
+            return 0;
+        }
         void TransformationPage(float scale)
         {
             static ImGuiTextFilter search;
@@ -1402,6 +1448,42 @@ namespace gloss::overlay
             static std::string speedCharacter;
             const auto status = trans::GetStatus();
             const auto catalog = trans::Catalog();
+            auto &forms = gameplay::ModSupport::For("forms");
+            const bool useSpellControls = !status.ready && status.phase == trans::Phase::Idle;
+            std::string spellPhase;
+            std::vector<int> owned;
+            static bool playableOnly = true;
+            if (useSpellControls) {
+                forms.Poll();
+                std::istringstream fields(forms.Data());
+                int equipped{}, resource{};
+                fields >> spellPhase >> equipped >> resource;
+                for (int id{}; fields >> id;) owned.push_back(id);
+                const auto items = ext::Items();
+                auto spellName = [&](int id) {
+                    for (const auto &entry : items)
+                        if (entry.list == 15 && entry.id == id) return Text(entry.name);
+                    return Text("选择");
+                };
+                static int spell{};
+                if (std::find(owned.begin(), owned.end(), spell) == owned.end())
+                    spell = equipped ? equipped : (owned.empty() ? 0 : owned.front());
+                ImGui::TextUnformatted("Playable transformation spells");
+                ImGui::TextWrapped("%s", forms.Message().c_str());
+                ImGui::SetNextItemWidth(220 * scale);
+                if (ImGui::BeginCombo("##owned-forms", spell ? spellName(spell) : "No owned spells")) {
+                    for (int id : owned)
+                        if (ImGui::Selectable(spellName(id), spell == id)) spell = id;
+                    ImGui::EndCombo();
+                }
+                ImGui::SameLine();
+                ImGui::BeginDisabled(!forms.Ready() || !spell || spellPhase != "idle");
+                if (ImGui::Button("Equip and transform"))
+                    RecordExtensionResult(forms.Submit(std::format("cast {}",spell)));
+                ImGui::EndDisabled();
+                ImGui::Separator();
+                ImGui::Checkbox("Show characters with playable spell forms", &playableOnly);
+            }
             ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, ImVec2(8 * scale, 5 * scale));
             ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, ImVec2(8 * scale, 8 * scale));
             const float headingY = ImGui::GetCursorPosY();
@@ -1409,15 +1491,18 @@ namespace gloss::overlay
             ImGui::SameLine();
             ImGui::SetCursorPosX(ImGui::GetWindowContentRegionMax().x - 148 * scale);
             // Recovery stays visible even when probing or a previous request failed.
+            ImGui::BeginDisabled(useSpellControls && (!forms.Ready() || spellPhase != "active"));
             if (ImGui::Button(UiLabel("恢复悟空"), ImVec2(148 * scale, 0)))
-                RecordExtensionResult(trans::Restore());
+                RecordExtensionResult(useSpellControls ? forms.Submit("restore") : trans::Restore());
+            ImGui::EndDisabled();
             const bool recent = GetTickCount64() - extensionNotice.shownAt < 6000;
-            const auto &message = recent && extensionNotice.failed ? extensionNotice.message : status.message;
+            const auto &message = recent && extensionNotice.failed ? extensionNotice.message :
+                (useSpellControls ? forms.Message() : status.message);
             ImGui::SetCursorPosY(headingY + 36 * scale);
             ImGui::PushFont(nullptr, 13);
             ImGui::PushTextWrapPos(ImGui::GetWindowContentRegionMax().x);
             ImGui::TextColored(status.ready ? accent : ImGui::GetStyleColorVec4(ImGuiCol_TextDisabled),
-                               "%s  |  %s", Text(trans::PhaseName(status.phase)), message.empty() ? Text("等待进入游戏") : localization::Translate(message).c_str());
+                               "%s  |  %s", useSpellControls ? spellPhase.c_str() : Text(trans::PhaseName(status.phase)), message.empty() ? Text("等待进入游戏") : localization::Translate(message).c_str());
             if (ImGui::IsItemHovered())
                 ImGui::SetTooltip("%s", localization::Translate(status.catalogMessage).c_str());
             ImGui::PopTextWrapPos();
@@ -1449,6 +1534,8 @@ namespace gloss::overlay
             for (std::size_t i = 0; i < catalog.size(); ++i)
             {
                 const auto &entry = catalog[i];
+                if (useSpellControls && playableOnly && !PlayableSpell(entry))
+                    continue;
                 if (category && entry.category != categoryKeys[category])
                     continue;
                 if (supportFilter && static_cast<int>(entry.support) != supportFilter - 1)
@@ -1539,11 +1626,18 @@ namespace gloss::overlay
                 ImGui::SameLine();
                 // Support labels describe evidence, not permission to attempt.
                 // Begin rechecks the selected resource on the game thread.
-                ImGui::BeginDisabled(!status.ready || !idle);
+                const int spellId = PlayableSpell(entry);
+                const bool learned = std::find(owned.begin(), owned.end(), spellId) != owned.end();
+                const bool canCast = forms.Ready() && learned && spellPhase == "idle";
+                ImGui::BeginDisabled(useSpellControls ? !canCast : (!status.ready || !idle));
                 if (ImGui::Button(UiLabel("开始变身")))
-                    RecordExtensionResult(trans::Begin(selected));
+                    RecordExtensionResult(useSpellControls ? forms.Submit(std::format("cast {}", spellId)) : trans::Begin(selected));
                 ImGui::EndDisabled();
-                if (!status.ready && ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled))
+                if (useSpellControls) {
+                    if (!spellId) ImGui::TextWrapped("This character requires the native boss-control backend.");
+                    else if (!learned) ImGui::TextWrapped("Learn the corresponding transformation spell to play this form.");
+                    else ImGui::TextWrapped("Start transformation equips and casts this character's playable spell form.");
+                } else if (!status.ready && ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled))
                 {
                     ImGui::SetTooltip(Text("接口检查：生成 %s / 技能 %s / 输入 %s / 移动 %s / 恢复 %s / 隔离 %s\n需要进入可操作场景，并通过当前游戏版本校验。"),
                                       status.capabilities.spawn ? Text("就绪") : Text("等待"), status.capabilities.skills ? Text("就绪") : Text("等待"),
